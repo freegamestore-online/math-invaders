@@ -1,6 +1,6 @@
 import { GameShell, GameTopbar } from "@freegamestore/games";
 import { useEffect, useRef, useState } from "react";
-import { startGame } from "./game";
+import { startGame, type GameControls } from "./game";
 
 // The React layer is thin on purpose: it owns the SDK shell + the score readout,
 // and hands the <canvas> to KAPLAY, which owns the game loop, rendering, input,
@@ -8,18 +8,63 @@ import { startGame } from "./game";
 // a full playable game is when the engine does the heavy lifting.
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const controlsRef = useRef<GameControls | null>(null);
   const [score, setScore] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [gameActive, setGameActive] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    return startGame(canvas, setScore);
+    const controls = startGame(canvas, setScore, setPaused, setGameActive);
+    controlsRef.current = controls;
+    return () => {
+      controlsRef.current = null;
+      controls.dispose();
+    };
   }, []);
 
   return (
-    <GameShell topbar={<GameTopbar title="Math Invaders" score={score} />}>
+    <GameShell
+      topbar={
+        <GameTopbar
+          title="Math Invaders"
+          score={score}
+          showScore
+        />
+      }
+    >
       {/* KAPLAY letterboxes its fixed virtual resolution to fill this box. */}
       <canvas ref={canvasRef} className="w-full h-full block touch-none" />
+      {gameActive && (
+        <div className="absolute right-3 top-3 z-10 flex gap-2" aria-label="Game controls">
+        <button
+          type="button"
+          onClick={() => controlsRef.current?.pause()}
+          className="min-h-10 min-w-10 rounded-lg border border-line bg-panel px-3 text-sm font-bold text-ink shadow-sm"
+          aria-label={paused ? "Resume game" : "Pause game"}
+          aria-pressed={paused}
+        >
+          {paused ? "Play" : "Pause"}
+        </button>
+        <button
+          type="button"
+          onClick={() => controlsRef.current?.restart()}
+          className="min-h-10 min-w-10 rounded-lg border border-line bg-panel px-3 text-sm font-bold text-ink shadow-sm"
+          aria-label="Restart game"
+        >
+          Restart
+        </button>
+        <button
+          type="button"
+          onClick={() => controlsRef.current?.stop()}
+          className="min-h-10 min-w-10 rounded-lg border border-line bg-panel px-3 text-sm font-bold text-danger shadow-sm"
+          aria-label="Stop game"
+        >
+          Stop
+        </button>
+        </div>
+      )}
     </GameShell>
   );
 }
