@@ -38,17 +38,20 @@ export function startGame(
     global: false,
     pixelDensity: Math.min(window.devicePixelRatio || 1, 2),
   });
-  let handleCanvasAnswer: ((event: PointerEvent) => void) | null = null;
+  let handleCanvasAnswer: (event: PointerEvent) => void = () => {};
+  let togglePauseHandler: (() => void) | null = null;
+  let restartHandler: (() => void) | null = null;
+  let stopHandler: (() => void) | null = null;
   const handleCanvasPointerDown = (event: PointerEvent): void => {
-    if (typeof handleCanvasAnswer === "function") {
-      handleCanvasAnswer(event);
-    }
+    handleCanvasAnswer(event);
   };
   canvas.addEventListener("pointerdown", handleCanvasPointerDown);
 
   k.scene("menu", () => {
     onPauseChange(false);
     onGameActiveChange(false);
+    onScore(0);
+    handleCanvasAnswer = () => {};
     togglePauseHandler = null;
     restartHandler = () => k.go("play");
     stopHandler = () => k.go("menu");
@@ -89,8 +92,10 @@ export function startGame(
     let selectedChoiceIndex = 0;
     let isGameOver = false;
     let paused = false;
-    let levelTransitionPaused = false;
-    const levelTransitionObjects: { destroy: () => void }[] = [];
+    onPauseChange(false);
+    togglePauseHandler = () => togglePause();
+    restartHandler = () => k.go("play");
+    stopHandler = () => k.go("menu");
     const activeProblems = new Map<number, {
       answer: number;
       text: string;
@@ -118,18 +123,6 @@ export function startGame(
       k.anchor("topright"),
       k.pos(VW - 16, 60),
     ]);
-    k.add([
-      /*k.text("⌨ Arrow Keys Supported\n↑ Select Balloon\n← ↓ → Choose Answers", { size: 14 }),*/
-      k.color(190, 195, 210),
-      k.anchor("center"),
-      k.pos(VW / 2, 76),
-    ]);
-    k.add([
-      /*k.text("⌨ Arrow Keys Supported\n↑ Select Balloon\n← ↓ → Choose Answers", { size: 14 }),*/
-      k.color(190, 195, 210),
-      k.anchor("center"),
-      k.pos(VW / 2, 76),
-    ]);
     const hintLabel = k.add([
       k.text("Get ready...", { size: 14 }),
       k.color(250, 204, 21),
@@ -143,13 +136,12 @@ export function startGame(
       k.pos(VW / 2, VH - 87),
     ]);
     const pauseLabel = k.add([
-  k.text("PAUSED", { size: 32 }),
-  k.color(255, 255, 255),
-  k.anchor("center"),
-  k.pos(VW / 2, VH / 2),
-]);
-
-pauseLabel.hidden = true;
+      k.text("PAUSED", { size: 32 }),
+      k.color(255, 255, 255),
+      k.anchor("center"),
+      k.pos(VW / 2, VH / 2),
+    ]);
+    pauseLabel.hidden = true;
     k.add([
       k.rect(VW, 4),
       k.color(248, 72, 99),
@@ -169,19 +161,24 @@ pauseLabel.hidden = true;
 
     function updateLevel(): void {
       currentLevel = getLevelForScore(score);
-      levelLabel.text = `Level ${currentLevel}/${MAX_LEVEL}`;
+      levelLabel.text = `Level ${currentLevel}/${MAX_LEVEL} - ${LEVEL_NAMES[currentLevel - 1]}`;
+    }
+
+    function endGame(): void {
+      if (isGameOver) return;
+      isGameOver = true;
+      clearChoices();
+      handleCanvasAnswer = () => {};
+      k.wait(0.65, () => k.go("over", score));
     }
 
     function loseLife(message: string): void {
       if (isGameOver) return;
       lives -= 1;
-      heartsLabel.text = `${"♥ ".repeat(lives)}${"♡ ".repeat(MAX_LIVES - lives)}`.trim();
+      heartsLabel.text = `${"♥ ".repeat(Math.max(0, lives))}${"♡ ".repeat(MAX_LIVES - Math.max(0, lives))}`.trim();
       feedbackLabel.text = message;
       feedbackLabel.color = k.rgb(248, 72, 99);
-      if (lives <= 0) {
-        isGameOver = true;
-        k.wait(0.65, () => k.go("over", score));
-      }
+      if (lives <= 0) endGame();
     }
 
     function makeProblem(level: number): { text: string; answer: number; hint: string } {
@@ -289,58 +286,102 @@ pauseLabel.hidden = true;
         const button = k.add([
           k.circle(choiceRadius),
           k.color(k.rgb(59, 130, 246)),
-          k.area(),
           k.anchor("center"),
           k.pos(x, VH - 42),
-          k.outline(3, k.rgb(255, 255, 255)),
+          k.outline(index === selectedChoiceIndex ? 4 : 1, k.rgb(255, 255, 255)),
         ]);
         const label = k.add([
           k.text(String(choice), { size: 22 }),
           k.color(255, 255, 255),
-          k.area(),
           k.anchor("center"),
           k.pos(x, VH - 42),
         ]);
-        button.onClick(() => {
-          const problem = activeProblems.get(id);
-          if (!problem) return;
-
-          // Resolve the round on the first choice, whether it is right or wrong.
-          problem.pop();
-          if (choice === problem.answer) {
-            score += 1;
-            updateLevel();
-            scoreLabel.text = `Score: ${score}`;
-            onScore(score);
-            feedbackLabel.text = "POP! Great job!";
-            feedbackLabel.color = k.rgb(34, 197, 94);
-          } else {
-            lives -= 1;
-            heartsLabel.text = `${"♥ ".repeat(lives)}${"♡ ".repeat(MAX_LIVES - lives)}`.trim();
-            feedbackLabel.text = "Wrong answer — the balloon popped!";
-            feedbackLabel.color = k.rgb(248, 72, 99);
-          }
-
-          if (lives <= 0) {
-            k.wait(0.65, () => k.go("over", score));
-          } else {
-            k.wait(0.65, spawnBall);
-          }
-        });
         choiceObjects.push(button, label);
       });
     }
 
-    function resumeLevelTransition(_fromMouse: boolean): void {
-      if (!levelTransitionPaused) return;
-      levelTransitionPaused = false;
-      for (const object of levelTransitionObjects) object.destroy();
-      levelTransitionObjects.length = 0;
+    function togglePause(): void {
+      if (isGameOver) return;
+      paused = !paused;
+      onPauseChange(paused);
+      pauseLabel.hidden = !paused;
+      feedbackLabel.text = paused ? "PAUSED - Press P to Resume" : "Game Resumed";
+      feedbackLabel.color = k.rgb(250, 204, 21);
+    }
+
+    function resolveProblem(id: number, choice: number): void {
+      const problem = activeProblems.get(id);
+      if (!problem || paused || isGameOver || selectedProblemId !== id) return;
+      problem.pop();
+
+      if (choice === problem.answer) {
+        score += 1;
+        updateLevel();
+        scoreLabel.text = `Score: ${score}`;
+        onScore(score);
+        feedbackLabel.text = "POP! Great job!";
+        feedbackLabel.color = k.rgb(34, 197, 94);
+      } else {
+        loseLife("Wrong answer — the balloon popped!");
+      }
+
+      if (isGameOver) return;
       selectedProblemId = activeProblems.keys().next().value ?? null;
+      selectedChoiceIndex = 0;
       showChoices();
     }
 
-    function spawnBall() {
+    function answerAtChoice(index: number): void {
+      if (paused || selectedProblemId === null) return;
+      const problem = activeProblems.get(selectedProblemId);
+      const choice = problem?.choices[index];
+      if (choice === undefined) return;
+      selectedChoiceIndex = index;
+      resolveProblem(selectedProblemId, choice);
+    }
+
+    handleCanvasAnswer = (event: PointerEvent) => {
+      if (paused || isGameOver || selectedProblemId === null) return;
+      const problem = activeProblems.get(selectedProblemId);
+      if (!problem) return;
+
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const scale = Math.min(rect.width / VW, rect.height / VH);
+      const offsetX = (rect.width - VW * scale) / 2;
+      const offsetY = (rect.height - VH * scale) / 2;
+      const x = (event.clientX - rect.left - offsetX) / scale;
+      const y = (event.clientY - rect.top - offsetY) / scale;
+      const choiceY = VH - 42;
+      if (Math.abs(y - choiceY) > 42) return;
+
+      const choiceRadius = 30;
+      const gap = 30;
+      const totalWidth = choiceRadius * 2 * problem.choices.length + gap * (problem.choices.length - 1);
+      const startX = (VW - totalWidth) / 2 + choiceRadius;
+      for (let index = 0; index < problem.choices.length; index += 1) {
+        const choiceX = startX + index * (choiceRadius * 2 + gap);
+        if (Math.hypot(x - choiceX, y - choiceY) <= choiceRadius + 12) {
+          event.preventDefault();
+          answerAtChoice(index);
+          return;
+        }
+      }
+    };
+
+    function selectBalloon(direction: number): void {
+      if (paused) return;
+      const ids = Array.from(activeProblems.keys());
+      if (ids.length === 0) return;
+      const currentIndex = selectedProblemId === null ? -1 : ids.indexOf(selectedProblemId);
+      const nextIndex = currentIndex < 0 ? 0 : (currentIndex + direction + ids.length) % ids.length;
+      selectedProblemId = ids[nextIndex] ?? null;
+      selectedChoiceIndex = 0;
+      showChoices();
+    }
+
+    function spawnBall(): void {
+      if (isGameOver) return;
       updateLevel();
       const problem = makeProblem(currentLevel);
       const id = nextProblemId++;
@@ -349,7 +390,7 @@ pauseLabel.hidden = true;
         k.color(k.choose(ballColors)),
         k.area(),
         k.anchor("center"),
-        k.pos(laneX, -BALL_RADIUS),
+        k.pos(k.rand(BALL_RADIUS, VW - BALL_RADIUS), -BALL_RADIUS),
         k.scale(1),
         k.outline(2, k.rgb(255, 255, 255)),
       ]);
@@ -391,10 +432,19 @@ pauseLabel.hidden = true;
       selectedProblemId = id;
       showChoices();
 
+      const selectThisBalloon = () => {
+        if (paused || isGameOver || !activeProblems.has(id)) return;
+        selectedProblemId = id;
+        selectedChoiceIndex = 0;
+        showChoices();
+      };
+      ball.onClick(selectThisBalloon);
+      equation.onClick(selectThisBalloon);
+
       ball.onUpdate(() => {
         if (paused) return;
 
-    if (isGameOver || !activeProblems.has(id)) return;
+        if (isGameOver || !activeProblems.has(id)) return;
         const fallSpeed = 48 + (currentLevel - 1) * 16;
         ball.pos.y += fallSpeed * k.dt();
         equation.pos = ball.pos;
@@ -414,19 +464,22 @@ pauseLabel.hidden = true;
     function scheduleNextBall(): void {
       const delay = Math.max(1.6, 3.4 - (currentLevel - 1) * 0.35);
 
-  k.wait(delay, () => {
-
-    if (paused) {
-      scheduleNextBall();
-      return;
-    }
-
-    if (isGameOver) return;
-
-    spawnBall();
-    scheduleNextBall();
+      k.wait(delay, () => {
+        if (paused) {
+          scheduleNextBall();
+          return;
+        }
+        if (isGameOver) return;
+        spawnBall();
+        scheduleNextBall();
       });
     }
+
+    k.onKeyPress("up", () => selectBalloon(-1));
+    k.onKeyPress("left", () => answerAtChoice(0));
+    k.onKeyPress("down", () => answerAtChoice(1));
+    k.onKeyPress("right", () => answerAtChoice(2));
+    k.onKeyPress("p", togglePause);
 
     spawnBall();
     scheduleNextBall();
@@ -435,6 +488,7 @@ pauseLabel.hidden = true;
   k.scene("over", (finalScore: number) => {
     onPauseChange(false);
     onGameActiveChange(false);
+    handleCanvasAnswer = () => {};
     togglePauseHandler = null;
     restartHandler = () => k.go("play");
     stopHandler = () => k.go("menu");
@@ -447,5 +501,20 @@ pauseLabel.hidden = true;
   });
 
   k.go("menu");
-  return () => k.quit();
+  return {
+    dispose: () => {
+      handleCanvasAnswer = () => {};
+      canvas.removeEventListener("pointerdown", handleCanvasPointerDown);
+      k.quit();
+    },
+    pause: () => togglePauseHandler?.(),
+    restart: () => {
+      onPauseChange(false);
+      restartHandler?.();
+    },
+    stop: () => {
+      onPauseChange(false);
+      stopHandler?.();
+    },
+  };
 }
