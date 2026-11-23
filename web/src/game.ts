@@ -413,6 +413,7 @@ export function startGame(
       updateLevel();
       const problem = makeProblem(currentLevel);
       const id = nextProblemId++;
+      const equationSize = problem.text.length >= 8 ? 14 : problem.text.length >= 7 ? 16 : 20;
       const ball = k.add([
         k.circle(BALL_RADIUS),
         k.color(k.choose(ballColors)),
@@ -423,7 +424,7 @@ export function startGame(
         k.outline(2, k.rgb(255, 255, 255)),
       ]);
       const equation = k.add([
-        k.text(problem.text, { size: 20 }),
+        k.text(problem.text, { size: equationSize }),
         k.color(255, 255, 255),
         k.area(),
         k.anchor("center"),
