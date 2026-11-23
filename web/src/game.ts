@@ -7,7 +7,6 @@ const BALL_RADIUS = 38;
 const BALL_GROUND_Y = VH - 165;
 const MAX_LIVES = 3;
 const MAX_LEVEL = 5;
-const QUESTIONS_PER_LEVEL = 5;
 const LEVEL_NAMES = [
   "Addition",
   "Subtraction",
@@ -63,38 +62,54 @@ export function startGame(
       k.color(255, 255, 255),
     ]);
 
-    const playBtn = k.add([
-      k.rect(200, 70, { radius: 12 }),
-      k.color(34, 197, 94),
+    k.add([
+    k.text("Choose a level", { size: 20 }),
+      k.anchor("center"),
+    k.pos(VW / 2, 145),
+    k.color(190, 195, 210),
+    ]);
+
+    LEVEL_NAMES.forEach((name, index) => {
+    const level = index + 1;
+    const column = index === 4 ? 1 : index % 2;
+    const row = index === 4 ? 2 : Math.floor(index / 2);
+    const x = index === 4 ? VW / 2 : (column === 0 ? 105 : VW - 105);
+    const y = 235 + row * 100;
+    const button = k.add([
+      k.rect(170, 72, { radius: 12 }),
+      k.color(index % 2 === 0 ? 34 : 59, index % 2 === 0 ? 197 : 130, index % 2 === 0 ? 94 : 246),
       k.area(),
       k.anchor("center"),
-      k.pos(VW / 2, 320),
+      k.pos(x, y),
     ]);
     k.add([
-      k.text("PLAY", { size: 28 }),
+      k.text(`LEVEL ${level}\n${name}`, { size: 18, align: "center" }),
       k.anchor("center"),
-      k.pos(VW / 2, 320),
+      k.pos(x, y),
       k.color(255, 255, 255),
     ]);
 
-    playBtn.onClick(() => k.go("play"));
-    k.onKeyPress("enter", () => k.go("play"));
-    k.onKeyPress("space", () => k.go("play"));
+    button.onClick(() => k.go("play", level));
+    });
+
+    k.onKeyPress("enter", () => k.go("play", 1));
+    k.onKeyPress("space", () => k.go("play", 1));
   });
 
-  k.scene("play", () => {
+  k.scene("play", (startLevel: number = 1) => {
     onGameActiveChange(true);
     let score = 0;
     let lives = MAX_LIVES;
     let nextProblemId = 0;
-    let currentLevel = 1;
+    const selectedStartLevel = Math.max(1, Math.min(MAX_LEVEL, Math.floor(startLevel)));
+    let currentLevel = selectedStartLevel;
     let selectedProblemId: number | null = null;
     let selectedChoiceIndex = 0;
     let isGameOver = false;
     let paused = false;
     onPauseChange(false);
     togglePauseHandler = () => togglePause();
-    restartHandler = () => k.go("play");
+    restartHandler = () => k.go("play", selectedStartLevel);
     stopHandler = () => k.go("menu");
     const activeProblems = new Map<number, {
       answer: number;
@@ -155,12 +170,8 @@ export function startGame(
       k.rgb(250, 204, 21),
     ];
 
-    function getLevelForScore(currentScore: number): number {
-      return Math.min(MAX_LEVEL, Math.floor(currentScore / QUESTIONS_PER_LEVEL) + 1);
-    }
-
     function updateLevel(): void {
-      currentLevel = getLevelForScore(score);
+      currentLevel = selectedStartLevel;
       levelLabel.text = `Level ${currentLevel}/${MAX_LEVEL} - ${LEVEL_NAMES[currentLevel - 1]}`;
     }
 
@@ -169,7 +180,7 @@ export function startGame(
       isGameOver = true;
       clearChoices();
       handleCanvasAnswer = () => {};
-      k.wait(0.65, () => k.go("over", score));
+      k.wait(0.65, () => k.go("over", score, selectedStartLevel));
     }
 
     function loseLife(message: string): void {
@@ -300,6 +311,26 @@ export function startGame(
       });
     }
 
+    function removeProblem(id: number): void {
+      const problem = activeProblems.get(id);
+      if (!problem) return;
+      problem.pop();
+
+      const removedSelection = selectedProblemId === id;
+      if (removedSelection) {
+        selectedProblemId = activeProblems.keys().next().value ?? null;
+        selectedChoiceIndex = 0;
+      }
+
+      if (isGameOver) {
+        clearChoices();
+      } else if (removedSelection) {
+        showChoices();
+      } else {
+        updateTargetLabel();
+      }
+    }
+
     function togglePause(): void {
       if (isGameOver) return;
       paused = !paused;
@@ -312,7 +343,6 @@ export function startGame(
     function resolveProblem(id: number, choice: number): void {
       const problem = activeProblems.get(id);
       if (!problem || paused || isGameOver || selectedProblemId !== id) return;
-      problem.pop();
 
       if (choice === problem.answer) {
         score += 1;
@@ -325,10 +355,8 @@ export function startGame(
         loseLife("Wrong answer — the balloon popped!");
       }
 
+      removeProblem(id);
       if (isGameOver) return;
-      selectedProblemId = activeProblems.keys().next().value ?? null;
-      selectedChoiceIndex = 0;
-      showChoices();
     }
 
     function answerAtChoice(index: number): void {
@@ -426,11 +454,15 @@ export function startGame(
         },
       });
 
-      hintLabel.text = problem.hint;
       feedbackLabel.text = "Tap an answer to pop the balloon!";
       feedbackLabel.color = k.rgb(190, 195, 210);
-      selectedProblemId = id;
-      showChoices();
+      if (selectedProblemId === null) {
+        selectedProblemId = id;
+        selectedChoiceIndex = 0;
+        showChoices();
+      } else {
+        updateTargetLabel();
+      }
 
       const selectThisBalloon = () => {
         if (paused || isGameOver || !activeProblems.has(id)) return;
@@ -449,14 +481,10 @@ export function startGame(
         ball.pos.y += fallSpeed * k.dt();
         equation.pos = ball.pos;
         if (ball.pos.y + BALL_RADIUS >= BALL_GROUND_Y) {
-          const missedProblem = activeProblems.get(id);
-          if (!missedProblem) return;
-          missedProblem.pop();
-          loseLife("A balloon hit the ground — life lost!");
-          if (!isGameOver) {
-            if (selectedProblemId === id) selectedProblemId = activeProblems.keys().next().value ?? null;
-            showChoices();
-          }
+          if (!activeProblems.has(id)) return;
+          removeProblem(id);
+          feedbackLabel.text = "A balloon reached the ground — no life lost.";
+          feedbackLabel.color = k.rgb(190, 195, 210);
         }
       });
     }
@@ -485,19 +513,19 @@ export function startGame(
     scheduleNextBall();
   });
 
-  k.scene("over", (finalScore: number) => {
+  k.scene("over", (finalScore: number, startLevel: number = 1) => {
     onPauseChange(false);
     onGameActiveChange(false);
     handleCanvasAnswer = () => {};
     togglePauseHandler = null;
-    restartHandler = () => k.go("play");
+    restartHandler = () => k.go("play", startLevel);
     stopHandler = () => k.go("menu");
     k.add([k.text("Game Over", { size: 40 }), k.anchor("center"), k.pos(VW / 2, VH / 2 - 30), k.color(255, 255, 255)]);
     k.add([k.text(`Score: ${finalScore}`, { size: 24 }), k.anchor("center"), k.pos(VW / 2, VH / 2 + 16), k.color(16, 185, 129)]);
     k.add([k.text("tap or press Enter to play again", { size: 16 }), k.anchor("center"), k.pos(VW / 2, VH / 2 + 56), k.color(160, 160, 160)]);
-    k.onMousePress(() => k.go("play"));
-    k.onKeyPress("enter", () => k.go("play"));
-    k.onKeyPress("space", () => k.go("play"));
+    k.onMousePress(() => k.go("play", startLevel));
+    k.onKeyPress("enter", () => k.go("play", startLevel));
+    k.onKeyPress("space", () => k.go("play", startLevel));
   });
 
   k.go("menu");

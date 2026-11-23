@@ -1,6 +1,7 @@
 import { GameShell, GameTopbar } from "@freegamestore/games";
 import { useEffect, useRef, useState } from "react";
 import { startGame, type GameControls } from "./game";
+import { useHighScore } from "./hooks/useHighScore";
 
 // The React layer is thin on purpose: it owns the SDK shell + the score readout,
 // and hands the <canvas> to KAPLAY, which owns the game loop, rendering, input,
@@ -10,13 +11,24 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controlsRef = useRef<GameControls | null>(null);
   const [score, setScore] = useState(0);
+  const [bestScore, updateBestScore] = useHighScore("math-invaders-best-score");
+  const updateBestScoreRef = useRef(updateBestScore);
+  updateBestScoreRef.current = updateBestScore;
   const [paused, setPaused] = useState(false);
   const [gameActive, setGameActive] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const controls = startGame(canvas, setScore, setPaused, setGameActive);
+    const controls = startGame(
+      canvas,
+      (nextScore) => {
+        setScore(nextScore);
+        updateBestScoreRef.current(nextScore);
+      },
+      setPaused,
+      setGameActive,
+    );
     controlsRef.current = controls;
     return () => {
       controlsRef.current = null;
@@ -31,6 +43,7 @@ export default function App() {
           title="Math Invaders"
           score={score}
           showScore
+          stats={[{ label: "Best", value: bestScore }]}
         />
       }
     >
