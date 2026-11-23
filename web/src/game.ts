@@ -27,6 +27,7 @@ export function startGame(
   onScore: (n: number) => void,
   onPauseChange: (paused: boolean) => void = () => {},
   onGameActiveChange: (active: boolean) => void = () => {},
+  onBalloonPop: () => void = () => {},
 ): GameControls {
   const k = kaplay({
     canvas,
@@ -343,6 +344,7 @@ export function startGame(
     function resolveProblem(id: number, choice: number): void {
       const problem = activeProblems.get(id);
       if (!problem || paused || isGameOver || selectedProblemId !== id) return;
+      onBalloonPop();
 
       if (choice === problem.answer) {
         score += 1;

@@ -1,5 +1,5 @@
-import { GameShell, GameTopbar } from "@freegamestore/games";
-import { useEffect, useRef, useState } from "react";
+import { GameShell, GameTopbar, useGameSounds } from "@freegamestore/games";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { startGame, type GameControls } from "./game";
 import { useHighScore } from "./hooks/useHighScore";
 
@@ -8,7 +8,6 @@ import { useHighScore } from "./hooks/useHighScore";
 // physics and collisions. All the game logic lives in ./game.ts — see how short
 // a full playable game is when the engine does the heavy lifting.
 export default function App() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const controlsRef = useRef<GameControls | null>(null);
   const [score, setScore] = useState(0);
   const [bestScore, updateBestScore] = useHighScore("math-invaders-best-score");
@@ -17,23 +16,9 @@ export default function App() {
   const [paused, setPaused] = useState(false);
   const [gameActive, setGameActive] = useState(false);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const controls = startGame(
-      canvas,
-      (nextScore) => {
-        setScore(nextScore);
-        updateBestScoreRef.current(nextScore);
-      },
-      setPaused,
-      setGameActive,
-    );
-    controlsRef.current = controls;
-    return () => {
-      controlsRef.current = null;
-      controls.dispose();
-    };
+  const handleScore = useCallback((nextScore: number) => {
+    setScore(nextScore);
+    updateBestScoreRef.current(nextScore);
   }, []);
 
   return (
@@ -48,7 +33,12 @@ export default function App() {
       }
     >
       {/* KAPLAY letterboxes its fixed virtual resolution to fill this box. */}
-      <canvas ref={canvasRef} className="w-full h-full block touch-none" />
+      <GameCanvas
+        controlsRef={controlsRef}
+        onScore={handleScore}
+        onPauseChange={setPaused}
+        onGameActiveChange={setGameActive}
+      />
       {gameActive && (
         <div className="absolute right-3 top-3 z-10 flex gap-2" aria-label="Game controls">
         <button
@@ -80,4 +70,42 @@ export default function App() {
       )}
     </GameShell>
   );
+}
+
+interface GameCanvasProps {
+  controlsRef: { current: GameControls | null };
+  onScore: (score: number) => void;
+  onPauseChange: (paused: boolean) => void;
+  onGameActiveChange: (active: boolean) => void;
+}
+
+function GameCanvas({
+  controlsRef,
+  onScore,
+  onPauseChange,
+  onGameActiveChange,
+}: GameCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { playDrop } = useGameSounds();
+  const playPopRef = useRef(playDrop);
+  playPopRef.current = playDrop;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const controls = startGame(
+      canvas,
+      onScore,
+      onPauseChange,
+      onGameActiveChange,
+      () => playPopRef.current(),
+    );
+    controlsRef.current = controls;
+    return () => {
+      controlsRef.current = null;
+      controls.dispose();
+    };
+  }, [controlsRef, onScore, onPauseChange, onGameActiveChange]);
+
+  return <canvas ref={canvasRef} className="w-full h-full block touch-none" />;
 }
