@@ -68,29 +68,6 @@
   }
 }
 
-/* Games are fullscreen — no document scroll, no text selection */
-html {
-  height: 100%;
-  overflow: hidden;
-}
-
-body {
-  margin: 0;
-  height: 100dvh;
-  overflow: hidden;
-  background: var(--paper);
-  color: var(--ink);
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-  touch-action: pan-x pan-y;
-}
-
-#root {
-  height: 100%;
-  overflow: hidden;
-}
-
 /* Mobile app frame: keep browser zoom and page overflow out of app gestures. */
 @layer base {
   html,
@@ -100,5 +77,28 @@ body {
     max-width: 100%;
     overflow-x: clip;
     touch-action: pan-x pan-y;
+  }
+}
+
+@layer base {
+  /* Games are fullscreen — no document scroll, no text selection */
+  html {
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    margin: 0;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--paper);
+    color: var(--ink);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: pan-x pan-y;
+  }
+  #root {
+    height: 100%;
+    overflow: hidden;
   }
 }
